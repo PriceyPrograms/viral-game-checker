@@ -1,0 +1,82 @@
+import io
+import os
+import sqlite3
+import sys
+import unittest
+import urllib.error
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import collector
+
+
+def stream(user, viewers, game="10"):
+    return {"user_id": str(user), "user_name": f"u{user}", "game_id": game,
+            "game_name": f"Game {game}", "viewer_count": viewers}
+
+
+def page(rows, cursor=None):
+    return {"data": rows, "pagination": {"cursor": cursor} if cursor else {}}
+
+
+class FetchTest(unittest.TestCase):
+    def fetch(self, *pages):
+        with mock.patch.object(collector, "request_json", side_effect=pages) as req:
+            return collector.fetch_streams("id", "token"), req
+
+    def test_stops_at_minimum_and_removes_duplicates(self):
+        (rows, pages, complete), req = self.fetch(
+            page([stream(1, 2000), stream(2, 50)], "a"),
+            page([stream(2, 48), stream(3, 4)], "b"))
+        self.assertEqual([r["user_id"] for r in rows], ["1", "2"])
+        self.assertEqual((pages, complete), (2, True))
+        self.assertIn("after=a", req.call_args.args[0])
+
+    def test_short_or_empty_page_does_not_stop_early(self):
+        (rows, _, complete), _ = self.fetch(
+            page([stream(1, 90)], "a"), page([], "b"), page([stream(2, 60)]))
+        self.assertEqual(len(rows), 2)
+        self.assertFalse(complete)
+
+    def test_waits_out_rate_limit(self):
+        limited = urllib.error.HTTPError("u", 429, "slow", {"Ratelimit-Reset": "0"}, None)
+        with mock.patch("urllib.request.urlopen",
+                        side_effect=[limited, io.BytesIO(b'{"ok": 1}')]), \
+                mock.patch("time.sleep") as sleep:
+            self.assertEqual(collector.request_json("https://x"), {"ok": 1})
+        sleep.assert_called_once_with(1)
+
+
+class SaveTest(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.executescript(collector.SCHEMA)
+        self.addCleanup(self.db.close)
+        self.now = datetime(2026, 12, 28, 12, tzinfo=timezone.utc)
+
+    def save(self, rows, now=None):
+        collector.save_snapshot(self.db, rows, 1, True, now or self.now)
+
+    def test_totals_and_daily_averages(self):
+        self.save([stream(1, 1500), stream(2, 50), stream(3, 20, "99")])
+        self.save([stream(1, 1200), stream(2, 70)], self.now + timedelta(minutes=30))
+        self.assertEqual(
+            self.db.execute("SELECT viewers,channels,big_channels FROM game_snapshots "
+                            "ORDER BY ts").fetchall(), [(1550, 2, 1), (1270, 2, 1)])
+        self.assertEqual(
+            self.db.execute("SELECT viewer_sum,samples FROM streamer_days "
+                            "WHERE user_id=2").fetchone(), (120, 2))
+        self.assertEqual(
+            self.db.execute("SELECT name,peak FROM big_streams").fetchall(), [("u1", 1500)])
+
+    def test_old_history_is_removed(self):
+        self.save([stream(1, 1500)], self.now - timedelta(days=40))
+        self.save([stream(1, 1500)])
+        for table in ("snapshots", "game_snapshots", "streamer_days", "big_streams"):
+            self.assertEqual(
+                self.db.execute(f"SELECT count(*) FROM {table}").fetchone(), (1,), table)
+
+
+if __name__ == "__main__":
+    unittest.main()

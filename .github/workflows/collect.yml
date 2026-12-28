@@ -1,0 +1,48 @@
+name: Collect Twitch data
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests
+      - name: Load the history
+        run: |
+          set -euo pipefail
+          # History lives in a release, so the repository itself stays small.
+          if [ -z "$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="data") | .id')" ]; then
+            gh release create data --title "Collected data" --notes "Updated automatically."
+          fi
+          latest=$(gh release view data --json assets --jq '[.assets[].name | select(startswith("state-"))] | sort | last // ""')
+          if [ -n "$latest" ]; then
+            gh release download data --pattern "$latest" --output state.sqlite.gz
+            gunzip state.sqlite.gz
+          fi
+      - name: Take a snapshot
+        env:
+          TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+          TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+        run: python3 collector.py state.sqlite
+      - name: Save the history
+        run: |
+          set -euo pipefail
+          name="state-$(date -u +%Y%m%dT%H%M%SZ).sqlite.gz"
+          gzip -c state.sqlite > "$name"
+          gh release upload data "$name"
+          # Keep the newest three copies, and delete only after the upload worked.
+          gh release view data --json assets --jq '[.assets[].name | select(startswith("state-"))] | sort | .[:-3][]' |
+            while read -r old; do gh release delete-asset data "$old" --yes; done
