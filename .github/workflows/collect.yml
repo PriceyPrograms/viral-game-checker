@@ -1,7 +1,9 @@
 name: Collect Twitch data
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    # GitHub skips many scheduled runs, so ask often. Runs that come less than
+    # 20 minutes after the last snapshot stop early.
+    - cron: "3,13,23,33,43,53 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -21,6 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s tests
       - name: Load the history
+        id: load
         run: |
           set -euo pipefail
           # History lives in a release, so the repository itself stays small.
@@ -29,15 +32,24 @@ jobs:
           fi
           latest=$(gh release view data --json assets --jq '[.assets[].name | select(startswith("state-"))] | sort | last // ""')
           if [ -n "$latest" ]; then
+            stamp=${latest#state-}; stamp=${stamp%%.*}
+            taken=$(date -u -d "${stamp:0:8} ${stamp:9:2}:${stamp:11:2}:${stamp:13:2}" +%s)
+            if [ "$GITHUB_EVENT_NAME" = schedule ] && [ $(( $(date +%s) - taken )) -lt 1200 ]; then
+              echo "The last snapshot is recent, so there is nothing to do."
+              exit 0
+            fi
             gh release download data --pattern "$latest" --output state.sqlite.gz
             gunzip state.sqlite.gz
           fi
+          echo "due=true" >> "$GITHUB_OUTPUT"
       - name: Take a snapshot
+        if: steps.load.outputs.due == 'true'
         env:
           TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
           TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
         run: python3 collector.py state.sqlite
       - name: Save the history
+        if: steps.load.outputs.due == 'true'
         run: |
           set -euo pipefail
           name="state-$(date -u +%Y%m%dT%H%M%SZ).sqlite.gz"
@@ -46,3 +58,19 @@ jobs:
           # Keep the newest three copies, and delete only after the upload worked.
           gh release view data --json assets --jq '[.assets[].name | select(startswith("state-"))] | sort | .[:-3][]' |
             while read -r old; do gh release delete-asset data "$old" --yes; done
+      - name: Score the games
+        if: steps.load.outputs.due == 'true'
+        run: |
+          set -euo pipefail
+          python3 score.py state.sqlite scores.json >> "$GITHUB_STEP_SUMMARY"
+          gh release upload data scores.json --clobber
+      - name: Keep the schedule alive
+        if: steps.load.outputs.due == 'true'
+        run: |
+          # GitHub turns schedules off after 60 days without repository activity.
+          if [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 2592000 ]; then
+            date -u +%F > .last-active
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .last-active && git commit -m "Keep the schedule active" && git push
+          fi

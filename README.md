@@ -1,7 +1,7 @@
 # Viral Game Checker
 
 Finds games that are climbing fast on Twitch. This first part takes a snapshot of
-live streams about every 30 minutes and keeps 35 days of history.
+live streams several times a day (GitHub decides how often) and keeps 35 days of history.
 
 ## Setup
 
@@ -17,6 +17,14 @@ live streams about every 30 minutes and keeps 35 days of history.
 Streams with at least 5 viewers: game totals per snapshot, each streamer's daily
 average per game, and which streamers with 1,000+ viewers played each game. The
 history is a SQLite file attached to the `data` release, which is public.
+
+## Scoring
+
+`score.py` checks each game against four tests: at least 2,000 viewers now, 50% growth
+in its share of Twitch viewers over the week before, three streamers with 1,000+
+viewers, and small streamers getting 25% more than their own usual. The cutoffs are at
+the top of the file. Results are in `scores.json` on the `data` release and in each
+run's summary. "Not yet" means there is too little history to judge.
 
 ## Tests
 
