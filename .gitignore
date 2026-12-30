@@ -1,3 +1,4 @@
 *.sqlite
 *.gz
 __pycache__/
+site/scores.json

@@ -5,6 +5,10 @@ on:
     # 20 minutes after the last snapshot stop early.
     - cron: "3,13,23,33,43,53 * * * *"
   workflow_dispatch:
+    inputs:
+      timer:
+        description: Set to true by an outside timer, so close-together runs stop early
+        default: "false"
 
 permissions:
   contents: write
@@ -16,9 +20,12 @@ jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      due: ${{ steps.load.outputs.due }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      TIMER: ${{ inputs.timer }}
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s tests
@@ -34,7 +41,7 @@ jobs:
           if [ -n "$latest" ]; then
             stamp=${latest#state-}; stamp=${stamp%%.*}
             taken=$(date -u -d "${stamp:0:8} ${stamp:9:2}:${stamp:11:2}:${stamp:13:2}" +%s)
-            if [ "$GITHUB_EVENT_NAME" = schedule ] && [ $(( $(date +%s) - taken )) -lt 1200 ]; then
+            if { [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$TIMER" = true ]; } && [ $(( $(date +%s) - taken )) -lt 1200 ]; then
               echo "The last snapshot is recent, so there is nothing to do."
               exit 0
             fi
@@ -48,6 +55,18 @@ jobs:
           TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
           TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
         run: python3 collector.py state.sqlite
+      - name: Score the games
+        if: steps.load.outputs.due == 'true'
+        run: |
+          set -euo pipefail
+          python3 score.py state.sqlite site/scores.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Send alerts
+        # Before saving, so the history remembers which games were announced.
+        if: steps.load.outputs.due == 'true'
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 alert.py state.sqlite site/scores.json
       - name: Save the history
         if: steps.load.outputs.due == 'true'
         run: |
@@ -58,12 +77,11 @@ jobs:
           # Keep the newest three copies, and delete only after the upload worked.
           gh release view data --json assets --jq '[.assets[].name | select(startswith("state-"))] | sort | .[:-3][]' |
             while read -r old; do gh release delete-asset data "$old" --yes; done
-      - name: Score the games
+      - name: Pack the dashboard
         if: steps.load.outputs.due == 'true'
-        run: |
-          set -euo pipefail
-          python3 score.py state.sqlite scores.json >> "$GITHUB_STEP_SUMMARY"
-          gh release upload data scores.json --clobber
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
       - name: Keep the schedule alive
         if: steps.load.outputs.due == 'true'
         run: |
@@ -74,3 +92,18 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add .last-active && git commit -m "Keep the schedule active" && git push
           fi
+
+  publish:
+    continue-on-error: true  # until GitHub Pages is turned on in Settings
+    needs: collect
+    if: needs.collect.outputs.due == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

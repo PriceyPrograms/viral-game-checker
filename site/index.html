@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viral Game Checker</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f6f6;--card:#fff;--ink:#191919;--ink2:#666;--line:#e2e2e2;--series:#257de0;--good:#006c10}
+@media(prefers-color-scheme:dark){:root{--bg:#101010;--card:#191919;--ink:#efefef;--ink2:#9c9c9c;--line:#333;--series:#338ced;--good:#0aac23}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:28px 16px 60px}
+h1{font-size:26px;margin:0}h2{font-size:17px;margin:28px 0 8px}
+p{margin:4px 0}.muted{color:var(--ink2)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.filters{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 10px}
+input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+.scroll{overflow-x:auto;padding:0}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:500;color:var(--ink2);font-size:13px}tr:last-child td{border-bottom:0}
+th:first-child,td:first-child{text-align:left;white-space:normal;min-width:150px}
+td button{font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+tr.on{background:color-mix(in srgb,var(--series) 10%,transparent)}
+.yes{color:var(--good);font-weight:600}.wait{color:var(--ink2)}
+.spark{display:block;margin-left:auto}.plot{position:relative}
+.plot svg{display:block;width:100%;height:240px;touch-action:pan-y}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:5px 9px;font-size:13px;white-space:nowrap}
+.tip b{display:block;font-size:15px}
+svg text{fill:var(--ink2);font-size:12px}
+</style>
+</head>
+<body><main>
+<h1>Viral Game Checker</h1>
+<p class="muted" id="updated">Loading…</p>
+<h2>Passing all four tests</h2>
+<div class="card" id="viral"></div>
+<section id="detail" hidden>
+<h2 id="dname"></h2>
+<div class="card"><p class="muted">Twitch viewers at each snapshot, last 8 days</p><div class="plot" id="plot"></div></div>
+</section>
+<h2>All games</h2>
+<div class="filters">
+<input id="q" type="search" placeholder="Find a game" aria-label="Find a game">
+<select id="min" aria-label="Tests passed"><option value="0">Any number of tests passed</option><option value="2">2 or more passed</option><option value="3">3 or more passed</option><option value="4">All 4 passed</option></select>
+</div>
+<div class="card scroll"><table>
+<thead><tr><th>Game</th><th>Passed</th><th>Viewers</th><th>Growth</th><th>Big streamers</th><th>Small-streamer lift</th><th>Trend</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+<p class="muted" id="count"></p>
+<p class="muted">✓ marks a passed test. The tests are 2,000+ viewers, 1.5x growth in share of Twitch viewers over the week before, 3+ streamers with 1,000+ viewers, and small streamers getting 1.25x their usual viewers. “Not yet” means there isn’t enough history to judge.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),NS="http://www.w3.org/2000/svg";
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const svg=(tag,attrs)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e};
+const num=n=>n.toLocaleString("en-US");
+const when=ts=>new Date(ts*1000).toLocaleString([], {weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+let games=[],picked=null;
+
+function path(points,w,h,pad,max){
+  const a=points[0][0],b=points.at(-1)[0]||1;
+  const x=t=>pad.l+(t-a)/((b-a)||1)*(w-pad.l-pad.r),y=v=>h-pad.b-v/max*(h-pad.t-pad.b);
+  return {x,y,d:points.map((p,i)=>(i?"L":"M")+x(p[0]).toFixed(1)+" "+y(p[1]).toFixed(1)).join("")};
+}
+function spark(points){
+  if(points.length<2)return el("span","–","wait");
+  const s=svg("svg",{width:96,height:26,class:"spark","aria-hidden":"true"});
+  const p=path(points,96,26,{l:2,r:2,t:3,b:3},Math.max(1,...points.map(q=>q[1])));
+  s.append(svg("path",{d:p.d,fill:"none",stroke:"var(--series)","stroke-width":2,"stroke-linejoin":"round"}));
+  return s;
+}
+function nice(v){const m=10**Math.floor(Math.log10(v));return [1,2,2.5,5,10].map(k=>k*m).find(k=>k>=v)}
+function chart(){
+  const g=picked,box=$("plot");$("detail").hidden=!g;if(!g)return;
+  $("dname").textContent=g.name;box.replaceChildren();
+  const pts=g.trend;
+  if(pts.length<2){box.append(el("p","There is no trend for this game yet. Trends cover games with a larger audience."));return}
+  const w=box.clientWidth,h=240,pad={l:52,r:12,t:12,b:26},max=nice(Math.max(1,...pts.map(p=>p[1])));
+  const s=svg("svg",{viewBox:`0 0 ${w} ${h}`,role:"img",tabindex:0,"aria-label":`${g.name} viewers over time. Use the left and right arrow keys to read values.`});
+  const p=path(pts,w,h,pad,max);
+  for(const v of [0,max/2,max]){
+    s.append(svg("line",{x1:pad.l,x2:w-pad.r,y1:p.y(v),y2:p.y(v),stroke:"var(--line)"}));
+    const t=svg("text",{x:pad.l-8,y:p.y(v)+4,"text-anchor":"end"});t.textContent=v>=1000?num(v/1000)+"K":num(v);s.append(t);
+  }
+  [[pts[0],"start"],[pts.at(-1),"end"]].forEach(([q,anchor])=>{const t=svg("text",{x:p.x(q[0]),y:h-6,"text-anchor":anchor});t.textContent=new Date(q[0]*1000).toLocaleDateString([], {month:"short",day:"numeric"});s.append(t)});
+  s.append(svg("path",{d:p.d,fill:"none",stroke:"var(--series)","stroke-width":2,"stroke-linejoin":"round"}));
+  const hair=svg("line",{y1:pad.t,y2:h-pad.b,stroke:"var(--ink2)",visibility:"hidden"}),dot=svg("circle",{r:4,fill:"var(--series)",stroke:"var(--card)","stroke-width":2,visibility:"hidden"});
+  s.append(hair,dot);const tip=el("div",null,"tip");tip.hidden=true;box.append(s,tip);
+  let at=pts.length-1;
+  const show=i=>{at=Math.max(0,Math.min(pts.length-1,i));const [t,v]=pts[at],x=p.x(t);
+    hair.setAttribute("x1",x);hair.setAttribute("x2",x);dot.setAttribute("cx",x);dot.setAttribute("cy",p.y(v));
+    hair.setAttribute("visibility","visible");dot.setAttribute("visibility","visible");
+    tip.replaceChildren(el("b",num(v)+" viewers"),el("span",when(t),"muted"));tip.hidden=false;
+    tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,x-tip.offsetWidth/2))+"px"};
+  const hide=()=>{tip.hidden=true;hair.setAttribute("visibility","hidden");dot.setAttribute("visibility","hidden")};
+  s.addEventListener("pointermove",e=>{const x=e.clientX-s.getBoundingClientRect().left;let best=0;pts.forEach((q,i)=>{if(Math.abs(p.x(q[0])-x)<Math.abs(p.x(pts[best][0])-x))best=i});show(best)});
+  s.addEventListener("pointerleave",hide);s.addEventListener("focus",()=>show(at));s.addEventListener("blur",hide);
+  s.addEventListener("keydown",e=>{const k={ArrowLeft:-1,ArrowRight:1}[e.key];if(k){e.preventDefault();show(at+k)}});
+}
+function cell(text,pass){return el("td",(pass?"✓ ":"")+text,pass?"yes":pass===null?"wait":"")}
+function draw(){
+  const q=$("q").value.trim().toLowerCase(),min=+$("min").value;
+  const list=games.filter(g=>g.passed>=min&&g.name.toLowerCase().includes(q)),shown=list.slice(0,100);
+  $("rows").replaceChildren(...shown.map(g=>{
+    const r=el("tr",null,g===picked?"on":""),first=el("td"),b=el("button",g.name),t=g.tests;
+    b.addEventListener("click",()=>{picked=g;draw();chart();$("detail").scrollIntoView({block:"nearest"})});
+    first.append(b);const last=el("td");last.append(spark(g.trend));
+    r.append(first,el("td",g.passed+" of 4"),cell(num(g.viewers),t.audience),
+      cell(g.growth==null?"Not yet":g.growth.toFixed(1)+"x",t.climbing),cell(num(g.big_streamers),t.big_streamers),
+      cell(g.small_streamer_lift==null?"Not yet":g.small_streamer_lift.toFixed(2)+"x",t.small_streamers),last);
+    return r}));
+  $("count").textContent=list.length?`Showing ${shown.length} of ${list.length} games.`:"No games match.";
+}
+fetch("scores.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
+  games=d.games;const hours=(Date.now()-new Date(d.updated))/36e5;
+  $("updated").textContent="Updated "+when(new Date(d.updated)/1000)+(hours>3?`. This is ${Math.round(hours)} hours old, so viewer counts may have changed.`:"");
+  const v=games.filter(g=>g.viral);
+  $("viral").replaceChildren(el("p",v.length?v.map(g=>g.name).join(", "):d.growth_ready?"No game passes all four tests right now.":"There isn’t enough history to judge growth yet. That takes about a week of snapshots."));
+  picked=v[0]||games[0];draw();chart();
+}).catch(()=>{$("updated").textContent="The scores could not be loaded. Try again in a few minutes."});
+$("q").addEventListener("input",draw);$("min").addEventListener("change",draw);addEventListener("resize",chart);
+</script>
+</body></html>

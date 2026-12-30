@@ -99,6 +99,17 @@ def small_streamer_lift(db, now):
     return {game: (statistics.median(values), len(values)) for game, values in lifts.items()}
 
 
+def trends(db, games, since):
+    """Viewer history for the dashboard: {game_id: [[ts, viewers], ...]}, zero when absent."""
+    times = [r[0] for r in db.execute("SELECT ts FROM snapshots WHERE ts>=? ORDER BY ts", (since,))]
+    out = {}
+    for game in games:
+        seen = dict(db.execute(
+            "SELECT ts, viewers FROM game_snapshots WHERE game_id=? AND ts>=?", (game, since)))
+        out[game] = [[ts, seen.get(ts, 0)] for ts in times]
+    return out
+
+
 def score(db):
     now_ts = db.execute("SELECT max(ts) FROM snapshots").fetchone()[0]
     if now_ts is None:
@@ -135,6 +146,10 @@ def score(db):
             "viral": all(t is True for t in tests.values()),
         })
     results.sort(key=lambda r: (r["passed"], r["growth"] or 0, r["viewers"]), reverse=True)
+    shown = [r["game_id"] for r in results if r["tests"]["audience"] or r["passed"] >= 2]
+    history = trends(db, shown, now_ts - 8 * 86400)
+    for r in results:
+        r["trend"] = history.get(r["game_id"], [])
     return {"updated": now.isoformat(), "growth_ready": growth_ready, "games": results}
 
 
