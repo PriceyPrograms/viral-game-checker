@@ -82,11 +82,24 @@ def fetch_streams(client_id, token):
             if row["viewer_count"] >= MIN_VIEWERS and row["game_id"]:
                 streams[row["user_id"]] = row
         cursor = body.get("pagination", {}).get("cursor")
-        if rows and rows[-1]["viewer_count"] < MIN_VIEWERS:
+        # Check the whole page: a stray small stream can appear high in the list.
+        if rows and max(row["viewer_count"] for row in rows) < MIN_VIEWERS:
             return list(streams.values()), page, True
         if not cursor:
             return list(streams.values()), page, False
     return list(streams.values()), MAX_PAGES, False
+
+
+def fetch_complete(client_id, token, tries=3):
+    """Twitch sometimes ends its list early. Such a list would distort every score."""
+    for attempt in range(1, tries + 1):
+        streams, pages, complete = fetch_streams(client_id, token)
+        if complete:
+            return streams, pages
+        print(f"Try {attempt}: Twitch's list ended early, after {pages} pages.")
+        if attempt < tries:
+            time.sleep(15)
+    sys.exit(f"No complete list after {tries} tries, so nothing was saved.")
 
 
 def save_snapshot(db, streams, pages, complete, now):
@@ -128,17 +141,13 @@ def main(path):
     secret = os.environ.get("TWITCH_CLIENT_SECRET")
     if not client_id or not secret:
         sys.exit("Set TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET first (see README.md).")
-    streams, pages, complete = fetch_streams(client_id, get_token(client_id, secret))
-    if not streams:
-        sys.exit("Twitch returned no streams, so nothing was saved.")
+    streams, pages = fetch_complete(client_id, get_token(client_id, secret))
     db = sqlite3.connect(path)
     db.executescript(SCHEMA)
-    save_snapshot(db, streams, pages, complete, datetime.now(timezone.utc))
+    save_snapshot(db, streams, pages, True, datetime.now(timezone.utc))
     db.close()
     lowest = min(s["viewer_count"] for s in streams)
     print(f"Saved {len(streams)} streams from {pages} pages; lowest viewer count {lowest}.")
-    if not complete:
-        print(f"::warning::Twitch's list ended before reaching {MIN_VIEWERS} viewers.")
 
 
 if __name__ == "__main__":

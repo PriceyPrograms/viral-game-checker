@@ -28,16 +28,32 @@ class FetchTest(unittest.TestCase):
     def test_stops_at_minimum_and_removes_duplicates(self):
         (rows, pages, complete), req = self.fetch(
             page([stream(1, 2000), stream(2, 50)], "a"),
-            page([stream(2, 48), stream(3, 4)], "b"))
+            page([stream(2, 48), stream(3, 4)], "b"), page([stream(4, 3)], "c"))
         self.assertEqual([r["user_id"] for r in rows], ["1", "2"])
-        self.assertEqual((pages, complete), (2, True))
-        self.assertIn("after=a", req.call_args.args[0])
+        self.assertEqual((pages, complete), (3, True))
+        self.assertIn("after=b", req.call_args.args[0])
+
+    def test_stray_small_stream_does_not_end_the_list(self):
+        (rows, _, complete), _ = self.fetch(
+            page([stream(1, 154), stream(2, 0)], "a"), page([stream(3, 150)], "b"),
+            page([stream(4, 4)], "c"))
+        self.assertEqual([r["user_id"] for r in rows], ["1", "3"])
+        self.assertTrue(complete)
 
     def test_short_or_empty_page_does_not_stop_early(self):
         (rows, _, complete), _ = self.fetch(
             page([stream(1, 90)], "a"), page([], "b"), page([stream(2, 60)]))
         self.assertEqual(len(rows), 2)
         self.assertFalse(complete)
+
+    def test_incomplete_list_is_retried_and_never_saved(self):
+        bad, good = ([stream(1, 900)], 1, False), ([stream(1, 900)], 9, True)
+        with mock.patch("time.sleep"), mock.patch("builtins.print"):
+            with mock.patch.object(collector, "fetch_streams", side_effect=[bad, good]):
+                self.assertEqual(collector.fetch_complete("id", "t"), (good[0], 9))
+            with mock.patch.object(collector, "fetch_streams", return_value=bad):
+                with self.assertRaises(SystemExit):
+                    collector.fetch_complete("id", "t")
 
     def test_waits_out_rate_limit(self):
         limited = urllib.error.HTTPError("u", 429, "slow", {"Ratelimit-Reset": "0"}, None)

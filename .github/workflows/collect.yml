@@ -98,7 +98,7 @@ jobs:
           fi
 
   publish:
-    continue-on-error: true  # until GitHub Pages is turned on in Settings
+
     needs: collect
     if: needs.collect.outputs.due == 'true'
     runs-on: ubuntu-latest
