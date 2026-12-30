@@ -44,6 +44,9 @@ def main(state, scores):
     if not url:
         print("DISCORD_WEBHOOK_URL is not set, so no alerts were sent.")
         return
+    if os.environ.get("TEST_ALERT") == "true":
+        send(url, {"content": "Test from Viral Game Checker: alerts are working."})
+        print("Sent the test message.")
     with open(scores) as f:
         report = json.load(f)
     db = sqlite3.connect(state)

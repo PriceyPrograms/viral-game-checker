@@ -9,6 +9,9 @@ on:
       timer:
         description: Set to true by an outside timer, so close-together runs stop early
         default: "false"
+      test_alert:
+        description: Set to true to send a test message to Discord
+        default: "false"
 
 permissions:
   contents: write
@@ -66,6 +69,7 @@ jobs:
         continue-on-error: true
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TEST_ALERT: ${{ inputs.test_alert }}
         run: python3 alert.py state.sqlite site/scores.json
       - name: Save the history
         if: steps.load.outputs.due == 'true'
