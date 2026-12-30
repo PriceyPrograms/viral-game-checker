@@ -128,6 +128,10 @@ def save_snapshot(db, streams, pages, complete, now):
             "peak=max(peak,excluded.peak), name=excluded.name",
             [(day, int(s["game_id"]), int(s["user_id"]), s["user_name"], s["viewer_count"])
              for s in streams if s["viewer_count"] >= BIG_STREAMER])
+        # Drop snapshots that hold far fewer streams than usual: their list was cut short.
+        db.execute("DELETE FROM snapshots WHERE streams < "
+                   "(SELECT avg(streams) FROM snapshots) / 4")
+        db.execute("DELETE FROM game_snapshots WHERE ts NOT IN (SELECT ts FROM snapshots)")
         cutoff = now - timedelta(days=KEEP_DAYS)
         old_day = int(cutoff.strftime("%Y%m%d"))
         for table in ("snapshots", "game_snapshots"):

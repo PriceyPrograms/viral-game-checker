@@ -86,6 +86,15 @@ class SaveTest(unittest.TestCase):
         self.assertEqual(
             self.db.execute("SELECT name,peak FROM big_streams").fetchall(), [("u1", 1500)])
 
+    def test_cut_short_snapshots_are_dropped(self):
+        full = [stream(i, 100) for i in range(1, 41)]
+        self.save(full, self.now - timedelta(hours=2))
+        self.save(full[:2], self.now - timedelta(hours=1))
+        self.save(full)
+        for table in ("snapshots", "game_snapshots"):
+            self.assertEqual(
+                self.db.execute(f"SELECT count(*) FROM {table}").fetchone(), (2,), table)
+
     def test_old_history_is_removed(self):
         self.save([stream(1, 1500)], self.now - timedelta(days=40))
         self.save([stream(1, 1500)])
