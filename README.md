@@ -38,6 +38,12 @@ viewers, and small streamers getting 25% more than their own usual. The cutoffs 
 the top of the file. Results are on the dashboard and in each run's
 summary. "Not yet" means there is too little history to judge.
 
+## YouTube
+
+With a YouTube Data API key saved as the `YOUTUBE_API_KEY` secret, `youtube.py` checks the
+top 20 games every 6 hours, which stays under YouTube's limit of 100 searches a day. The
+numbers are shown on the dashboard and do not affect the tests.
+
 ## Dashboard and alerts
 
 The dashboard is published with GitHub Pages (Settings > Pages > Source: GitHub Actions).

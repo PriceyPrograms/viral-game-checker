@@ -45,10 +45,10 @@ svg text{fill:var(--ink2);font-size:12px}
 <select id="min" aria-label="Tests passed"><option value="0">Any number of tests passed</option><option value="2">2 or more passed</option><option value="3">3 or more passed</option><option value="4">All 4 passed</option></select>
 </div>
 <div class="card scroll"><table>
-<thead><tr><th>Game</th><th>Passed</th><th>Viewers</th><th>Growth</th><th>Big streamers</th><th>Small-streamer lift</th><th>Trend</th></tr></thead>
+<thead><tr><th>Game</th><th>Passed</th><th>Viewers</th><th>Growth</th><th>Big streamers</th><th>Small-streamer lift</th><th>YouTube views</th><th>Trend</th></tr></thead>
 <tbody id="rows"></tbody></table></div>
 <p class="muted" id="count"></p>
-<p class="muted">✓ marks a passed test. The tests are 2,000+ viewers, 1.5x growth in share of Twitch viewers over the week before, 3+ streamers with 1,000+ viewers, and small streamers getting 1.25x their usual viewers. “Not yet” means there isn’t enough history to judge.</p>
+<p class="muted">✓ marks a passed test. The tests are 2,000+ viewers, 1.5x growth in share of Twitch viewers over the week before, 3+ streamers with 1,000+ viewers, and small streamers getting 1.25x their usual viewers. “Not yet” means there isn’t enough history to judge. YouTube views are for recent gaming videos that name the game: up to 50 of the most-viewed ones published in the 48 hours before the last check. They’re checked every 6 hours for the top 20 games and don’t affect the tests.</p>
 </main>
 <script>
 const $=id=>document.getElementById(id),NS="http://www.w3.org/2000/svg";
@@ -108,7 +108,8 @@ function draw(){
     first.append(b);const last=el("td");last.append(spark(g.trend));
     r.append(first,el("td",g.passed+" of 4"),cell(num(g.viewers),t.audience),
       cell(g.growth==null?"Not yet":g.growth.toFixed(1)+"x",t.climbing),cell(num(g.big_streamers),t.big_streamers),
-      cell(g.small_streamer_lift==null?"Not yet":g.small_streamer_lift.toFixed(2)+"x",t.small_streamers),last);
+      cell(g.small_streamer_lift==null?"Not yet":g.small_streamer_lift.toFixed(2)+"x",t.small_streamers),
+      el("td",g.youtube?num(g.youtube.views):"–",g.youtube?"":"wait"),last);
     return r}));
   $("count").textContent=list.length?`Showing ${shown.length} of ${list.length} games.`:"No games match.";
 }

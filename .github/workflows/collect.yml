@@ -63,6 +63,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 score.py state.sqlite site/scores.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Check YouTube
+        if: steps.load.outputs.due == 'true'
+        continue-on-error: true
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: python3 youtube.py state.sqlite site/scores.json
       - name: Send alerts
         # Before saving, so the history remembers which games were announced.
         if: steps.load.outputs.due == 'true'
