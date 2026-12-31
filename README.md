@@ -1,7 +1,7 @@
 # Viral Game Checker
 
 Finds games that are climbing fast on Twitch. This first part takes a snapshot of
-live streams several times a day (GitHub decides how often) and keeps 35 days of history.
+live streams about every 30 minutes and keeps 35 days of history.
 
 ## Setup
 
@@ -17,6 +17,18 @@ live streams several times a day (GitHub decides how often) and keeps 35 days of
 Streams with at least 5 viewers: game totals per snapshot, each streamer's daily
 average per game, and which streamers with 1,000+ viewers played each game. The
 history is a SQLite file attached to the `data` release, which is public.
+
+## Timer
+
+GitHub's own schedule runs only a few times a day, so a cron-job.org job starts the
+"Collect Twitch data" workflow every 30 minutes through GitHub's workflow dispatch API.
+GitHub's schedule stays on as a backup. If collection slows down, check that:
+
+- the job's GitHub token (Actions: read and write, this repository only) has not expired
+- cron-job.org has not turned the job off, which it does after repeated failures
+- GitHub still supports API version 2022-11-28, which the job uses because it sends no
+  version header. GitHub plans to retire it on 10 March 2028. Before then, add an
+  `X-GitHub-Api-Version` header with a newer version.
 
 ## Scoring
 
